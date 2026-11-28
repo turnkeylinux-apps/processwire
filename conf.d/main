@@ -81,9 +81,46 @@ EMAIL=$(echo $ADMIN_MAIL | sed s/@/%40/)
 install_post "step=0"
 install_post "profile=$PW_PROFILE&step=0"
 install_post "step=2"
-install_post "dbName=$NAME&dbUser=$NAME&dbPass=$DB_PASS&dbHost=localhost&dbPort=3306&dbCharset=utf8&dbEngine=InnoDB&timezone=424&chmodDir=755&chmodFile=644&httpHosts=&debugMode=0&step=4"
+# The installer expects an index into PHP's timezone_identifiers_list().
+UTC_TIMEZONE=$(php -r '$i = array_search("UTC", timezone_identifiers_list(), true); if ($i === false) exit(1); echo $i;')
+install_post "dbName=$NAME&dbUser=$NAME&dbPass=$DB_PASS&dbHost=localhost&dbPort=3306&dbCharset=utf8&dbEngine=InnoDB&timezone=$UTC_TIMEZONE&chmodDir=755&chmodFile=644&httpHosts=&debugMode=0&step=4"
 install_post "admin_name=$ADMIN_USER&username=$ADMIN_USER&userpass=$ADMIN_PASS&userpass_confirm=$ADMIN_PASS&useremail=$EMAIL&remove_items%5B%5D=install-php&remove_items%5B%5D=install-dir&remove_items%5B%5D=gitignore&remove_items%5B%5D=site-default&remove_items%5B%5D=site-languages&remove_items%5B%5D=site-blank&remove_items%5B%5D=site-classic&remove_items%5B%5D=site-regular&step=5"
 rm -f "$COOKIE" "$PAGE"
+
+# The imported profile contains pending system updates. Run them sequentially
+# before the first admin visit, where simultaneous requests can race to apply
+# the same update. Some updates finish only at the end of a PHP request.
+UPDATE_SCRIPT=$(mktemp)
+cat > "$UPDATE_SCRIPT" <<'PHP'
+<?php namespace ProcessWire;
+require '/var/www/processwire/index.php';
+$modules = wire('modules');
+$updater = $modules->get('SystemUpdater');
+$data = $modules->getModuleConfigData($updater);
+$info = $modules->getModuleInfo($updater);
+if (!isset($data['systemVersion'], $info['version'])) exit(1);
+exit((int) $data['systemVersion'] >= (int) $info['version'] ? 0 : 2);
+PHP
+chmod 644 "$UPDATE_SCRIPT"
+UPDATES_COMPLETE=0
+for attempt in $(seq 1 32); do
+    if runuser -u www-data -- php "$UPDATE_SCRIPT"; then
+        UPDATES_COMPLETE=1
+        break
+    else
+        status=$?
+        if [ "$status" -ne 2 ]; then
+            rm -f "$UPDATE_SCRIPT"
+            echo "ProcessWire system update failed (exit $status)" >&2
+            exit "$status"
+        fi
+    fi
+done
+rm -f "$UPDATE_SCRIPT"
+if [ "$UPDATES_COMPLETE" -ne 1 ]; then
+    echo "ProcessWire system updates did not complete after 32 attempts" >&2
+    exit 1
+fi
 
 # update configuration
 cat <<EOT >> ${WEBROOT}/site/config.php

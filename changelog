@@ -1,3 +1,11 @@
+turnkey-processwire-19.1 (1) turnkey; urgency=medium
+
+  * Match the default ProcessWire timezone to the UTC database timezone.
+  * Complete pending ProcessWire system updates during the build to prevent
+    duplicate update errors during an administrator's first visit.
+
+ -- Liraz Siri <liraz@liraz.org>  Sat, 28 Nov 2026 07:50:00 +0000
+
 turnkey-processwire-19.0.3 (1) turnkey; urgency=medium
 
   * Highlights:
